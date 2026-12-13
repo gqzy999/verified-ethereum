@@ -78,8 +78,13 @@ jobs:
           T0=$(date +%s)
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
           export PATH="$HOME/.elan/bin:$PATH"
-          if [ ! -d leanVM/.git ]; then git clone -q https://github.com/leanEthereum/leanVM leanVM; fi
-          cd leanVM && git checkout -q b813e6792f81be77b6b6bef8baae539a0426fe48
+          if [ ! -d leanVM/.git ]; then
+            mkdir -p leanVM && git init -q leanVM
+            git -C leanVM remote add origin https://github.com/leanEthereum/leanVM 2>/dev/null || true
+            git -C leanVM fetch -q --depth 1 origin b813e6792f81be77b6b6bef8baae539a0426fe48
+            git -C leanVM checkout -q FETCH_HEAD
+          fi
+          cd leanVM
           cd formal/common
           if [ ! -d .lake/packages ]; then lake update; fi
           lake exe cache get || true

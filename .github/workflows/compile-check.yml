@@ -1,0 +1,115 @@
+name: compile-check
+on:
+  workflow_dispatch:
+    inputs:
+      head_sha:
+        description: Full SHA of public PR head to compile
+        required: true
+        type: string
+      slug:
+        description: Artifact slug (research/artifacts/<slug>.json)
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: compile-check-${{ inputs.head_sha }}-${{ inputs.slug }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout exact head (sparse)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ inputs.head_sha }}
+          fetch-depth: 1
+          sparse-checkout: research/artifacts
+          persist-credentials: false
+      - name: Verify SHA and assemble source
+        env:
+          HEAD_SHA: ${{ inputs.head_sha }}
+          SLUG: ${{ inputs.slug }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          python3 - <<'PY'
+          import json, os, hashlib, glob
+          slug = os.environ["SLUG"]
+          assert slug.replace("-","").replace("_","").isalnum(), "bad slug"
+          d = json.load(open(f"research/artifacts/{slug}.json"))
+          imports = list(d["imports"])
+          for e in ["Common.QueryCost","Common.CostCombinators","Mathlib.Tactic"]:
+              if e not in imports: imports.append(e)
+          parts = []
+          for dep in d.get("dependencies") or []:
+              found = None
+              for p in glob.glob("research/artifacts/*.json"):
+                  raw = open(p, "rb").read()
+                  if hashlib.sha256(raw).hexdigest() == dep["bundle_hash"]:
+                      found = json.loads(raw); break
+              assert found is not None, f"dep bundle {dep['id']} not in artifacts tree"
+              for i in found["imports"]:
+                  if i not in imports: imports.append(i)
+              parts.append(f"\nnamespace B_{dep['bundle_hash']}\n" + found["source"] + f"\nend B_{dep['bundle_hash']}\n")
+              print("dep assembled:", dep["id"])
+          print("imports:", imports, "theorem:", d["theorem"])
+          with open("Candidate.lean", "w") as f:
+              f.write("import Init\n")
+              for i in imports: f.write(f"import {i}\n")
+              for p in parts: f.write(p)
+              f.write("\n" + d["source"])
+              f.write(f"\n#print axioms {d['theorem']}\n")
+          with open("imports.txt", "w") as f:
+              f.write("\n".join(i for i in imports if i != "Init"))
+          PY
+          wc -c Candidate.lean; df -h / | tail -1
+      - name: Cache lake build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: pilot/.lake
+          key: verified-ethereum-lean-v4.36.0-leanvm-b813e679-${{ hashFiles('imports.txt') }}
+          restore-keys: |
+            verified-ethereum-lean-v4.36.0-leanvm-b813e679-
+      - name: Setup Lean and dependencies
+        run: |
+          set -euo pipefail
+          T0=$(date +%s)
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
+          export PATH="$HOME/.elan/bin:$PATH"
+          mkdir -p pilot && cd pilot
+          printf 'leanprover/lean4:v4.36.0\n' > lean-toolchain
+          cat > lakefile.lean <<'EOF'
+          import Lake
+          open Lake DSL
+          package pilot
+          require formal from git "https://github.com/leanEthereum/leanVM" @ "b813e6792f81be77b6b6bef8baae539a0426fe48" / "formal"
+          EOF
+          if [ ! -d .lake/packages ]; then lake update; fi
+          lake exe cache get || true
+          echo "setup_seconds=$(( $(date +%s) - T0 ))"
+          du -sh .lake 2>/dev/null || true
+      - name: Build imported modules
+        run: |
+          set -uo pipefail
+          export PATH="$HOME/.elan/bin:$PATH"
+          cd pilot
+          T0=$(date +%s)
+          lake build $(cat ../imports.txt) 2>&1 | tail -20
+          CODE=${PIPESTATUS[0]}
+          echo "dep_build_seconds=$(( $(date +%s) - T0 )) dep_build_exit=$CODE"
+          du -sh .lake 2>/dev/null || true
+          exit $CODE
+      - name: Compile candidate
+        run: |
+          set -uo pipefail
+          export PATH="$HOME/.elan/bin:$PATH"
+          cd pilot
+          cp ../Candidate.lean .
+          T0=$(date +%s)
+          lake env lean --trust=0 Candidate.lean 2>&1 | tee compile.log
+          CODE=${PIPESTATUS[0]}
+          echo "compile_seconds=$(( $(date +%s) - T0 ))"
+          echo "lean_exit_code=$CODE"
+          exit $CODE

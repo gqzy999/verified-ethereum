@@ -68,7 +68,7 @@ jobs:
       - name: Cache lake build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          path: pilot/.lake
+          path: leanVM/formal/common/.lake
           key: verified-ethereum-lean-v4.36.0-leanvm-b813e679-${{ hashFiles('imports.txt') }}
           restore-keys: |
             verified-ethereum-lean-v4.36.0-leanvm-b813e679-
@@ -78,25 +78,20 @@ jobs:
           T0=$(date +%s)
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
           export PATH="$HOME/.elan/bin:$PATH"
-          mkdir -p pilot && cd pilot
-          printf 'leanprover/lean4:v4.36.0\n' > lean-toolchain
-          cat > lakefile.lean <<'EOF'
-          import Lake
-          open Lake DSL
-          package pilot
-          require formal from git "https://github.com/leanEthereum/leanVM" @ "b813e6792f81be77b6b6bef8baae539a0426fe48" / "formal"
-          EOF
+          if [ ! -d leanVM/.git ]; then git clone -q https://github.com/leanEthereum/leanVM leanVM; fi
+          cd leanVM && git checkout -q b813e6792f81be77b6b6bef8baae539a0426fe48
+          cd formal/common
           if [ ! -d .lake/packages ]; then lake update; fi
           lake exe cache get || true
-          echo "setup_seconds=$(( $(date +%s) - T0 ))"
           du -sh .lake 2>/dev/null || true
+          echo "setup_seconds=$(( $(date +%s) - T0 ))"
       - name: Build imported modules
         run: |
           set -uo pipefail
           export PATH="$HOME/.elan/bin:$PATH"
-          cd pilot
+          cd leanVM/formal/common
           T0=$(date +%s)
-          lake build $(cat ../imports.txt) 2>&1 | tail -20
+          lake build $(cat $GITHUB_WORKSPACE/imports.txt) 2>&1 | tail -20
           CODE=${PIPESTATUS[0]}
           echo "dep_build_seconds=$(( $(date +%s) - T0 )) dep_build_exit=$CODE"
           du -sh .lake 2>/dev/null || true
@@ -105,8 +100,8 @@ jobs:
         run: |
           set -uo pipefail
           export PATH="$HOME/.elan/bin:$PATH"
-          cd pilot
-          cp ../Candidate.lean .
+          cd leanVM/formal/common
+          cp $GITHUB_WORKSPACE/Candidate.lean .
           T0=$(date +%s)
           lake env lean --trust=0 Candidate.lean 2>&1 | tee compile.log
           CODE=${PIPESTATUS[0]}

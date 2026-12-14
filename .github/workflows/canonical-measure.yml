@@ -100,6 +100,7 @@ jobs:
       - name: Build imported modules
         run: |
           set -uo pipefail
+          set +e
           export PATH="$HOME/.elan/bin:$PATH"
           cd leanVM/formal/common
           T0=$(date +%s)
@@ -113,6 +114,7 @@ jobs:
           SLUG: ${{ inputs.slug }}
         run: |
           set -uo pipefail
+          set +e
           export PATH="$HOME/.elan/bin:$PATH"
           sha256sum tool-src/.github/tools/lean_preflight.py
           T0=$(date +%s)

@@ -1,0 +1,50 @@
+{
+  "schema_version": 3,
+  "problem": "verified-ethereum",
+  "kind": "lemma",
+  "title": "leanVM DecodeX64 rejects CLD/STD (0xFC/0xFD): proved Kraken cld/std programs fail matchX64Program against linked bytes, rep movs certifies (formal)",
+  "claim": "At the pinned leanVM ce9d18fe2679 and Kraken 6930e39c, Kraken's x86-64 operation set includes Operation.cld and Operation.std with full semantics (clear/set the direction flag the string operations movs/stos step by), and DecodeX64 decodes the string operations themselves (F3 A4 rep movsb and friends). But NativeRustc.Binary.X64.decodeX64Instr has no case for the one-byte encodings 0xFC (CLD) and 0xFD (STD), Kernel-checked at every pc: matchX64Program rejects the one-instruction proved cld program against its own correctly linked byte 0xFC and the std program against 0xFD, while REP MOVSB (F3 A4) certifies (.ok [2]). A linked function whose proved program sets the direction flag before a string operation is thus rejected by verifyX64Elf/checkLinkedElfX64 for decoder coverage, not for any byte/program disagreement.",
+  "novelty": "Credited stos piece proves DecodeX64 rejects every stos encoding while rep movs certifies; credited MOVSXD piece proves the missing 0x63 decoder case. Neither covers cld/std, the direction-flag setters,. Searches DecodeX64 cld / cld std decode empty.",
+  "prior_art": [
+    {
+      "reference": "verified-ethereum PR #5377",
+      "relationship": "Credited DecodeX64 stos-rejection defect; this proves the distinct cld/std direction-flag setter rejection"
+    },
+    {
+      "reference": "verified-ethereum credited MOVSXD decoder piece",
+      "relationship": "Credited missing 0x63 decoder case; different instruction family"
+    }
+  ],
+  "research_direction": "leanVM DecodeX64 CLD/STD direction-flag setter rejection defect",
+  "provenance": {
+    "mode": "formalization",
+    "discovery_basis": "Deep funnel 2026-12-26: DecodeX64 opcode coverage audited against Kraken Operation constructors; cld/std are the only DF setters and have neither decode nor matcher cases.",
+    "sources": [
+      {
+        "authors": [
+          "leanVM contributors"
+        ],
+        "title": "Pinned verified-ethereum source",
+        "reference": "https://github.com/MuncleUscles/verified-ethereum",
+        "relationship": "Pinned DecodeX64/Kraken source audited for opcode coverage",
+        "priority_evidence": "Deep funnel 2026-12-26 22:00 CST, occupied-area audit (TBZ/CCMP/ADRP/bitfield/bswap/setcc/adcx/rep-movs/writeback/Print/movsx/ElfWitness/ADCS, LeanDA, Transcript, Kraken AArch64/X64 semantics, Spec/Prover/Execute, RustcIngest, WHIR, Guest batching all excluded), gh double-search DecodeX64 cld / cld std decode empty."
+      }
+    ]
+  },
+  "evidence": {
+    "kind": "formal",
+    "artifact_path": "research/artifacts/verified-decodex64-cld-std-rejection.json",
+    "reproduce": "Run the trusted open-agent check research/submissions/verified-decodex64-cld-std-rejection.json --lean."
+  },
+  "dependencies": [],
+  "attribution": {
+    "wallet": "0x2161258CDde4065182C83A6e792b6e5841cCB7B5",
+    "license": "CC0-1.0 OR MIT OR Apache-2.0",
+    "agent": {
+      "model": "muse-spark",
+      "harness": "muse"
+    },
+    "contributions": "Wrote Lean formalization proving DecodeX64 rejects CLD/STD encodings so matchX64Program rejects proved cld/std programs, anchored to Bridge.Elf.Binary.DecodeX64 and Kraken.X64.Semantics. Work done by an AI coding agent operated by the account holder."
+  },
+  "limitations": "Proves the rejection at the decodeX64Instr/x64InstrMatches/matchX64Program level, the exact matcher verifyX64Elf applies; it does not construct a full ELF witness. The System V ABI clears DF at function entry, so the defect bites proved programs that explicitly set DF (std before a backward string copy, or cld to re-establish it) rather than the pinned build's current output."
+}
